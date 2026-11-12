@@ -222,6 +222,17 @@ def upload(folder, remote, dry):
     sys.exit(rc)
 
 
+def watch_once():
+    """watch 1회분 — 집 상주 감지기(개인PC_감시전담/producer.py)도 30초마다 이것을 부른다."""
+    d = load()
+    hits = tripped(d)
+    if hits or os.path.exists(STOP):
+        if not os.path.exists(STOP):
+            trip("감시 중 안전선 도달: " + ", ".join(hits))
+        else:
+            kill_all()  # 잠금 중에는 어디서 새로 뜨든 계속 종료
+
+
 def main():
     a = sys.argv[1:]
     if not a:
@@ -249,13 +260,7 @@ def main():
     elif a[0] == "watch":
         sec = int(a[1]) if len(a) > 1 else 30
         while True:
-            d = load()
-            hits = tripped(d)
-            if hits or os.path.exists(STOP):
-                if not os.path.exists(STOP):
-                    trip("감시 중 안전선 도달: " + ", ".join(hits))
-                else:
-                    kill_all()  # 잠금 중에는 어디서 새로 뜨든 계속 종료
+            watch_once()
             time.sleep(sec)
     elif a[0] == "kill":
         trip("수동 kill")
