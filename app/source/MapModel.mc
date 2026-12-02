@@ -13,6 +13,9 @@ class MapModel {
     var cy16 = 6500868;
     var lat = 37.5d;
     var heading = null;         // 라디안, 북쪽 0
+    var speed = null;           // m/s
+    var homeX = null;           // 출발점(z16 월드 px) · 첫 GPS 위치, 기록 시작 때 다시 잡음
+    var homeY = null;
     var hasFix = false;
     var tiles = new TileCache();
     var trail = new Trail();
@@ -57,6 +60,18 @@ class MapModel {
         if (zi > 0) { zi--; }
     }
 
+    function setHome() {
+        if (hasFix) {
+            homeX = cx16;
+            homeY = cy16;
+        }
+    }
+
+    // z16 월드 px 1칸이 몇 m인지
+    function metersPerPx16() {
+        return 156543.03d * Math.cos(Math.toRadians(lat)) / 65536;
+    }
+
     // 축척 z에서 1픽셀이 몇 m인지(256px 타일 기준 웹 메르카토르)
     function metersPerPx() {
         return 156543.03d * Math.cos(Math.toRadians(lat)) / (1 << zoom());
@@ -73,8 +88,12 @@ class MapModel {
         cx16 = x.toNumber();
         cy16 = y.toNumber();
         heading = info.heading;
+        speed = info.speed;
         hasFix = (info.accuracy != null) && (info.accuracy >= Position.QUALITY_POOR);
-        if (hasFix) { trail.add(cx16, cy16); }
+        if (hasFix) {
+            trail.add(cx16, cy16);
+            if (homeX == null) { setHome(); }
+        }
         WatchUi.requestUpdate();
     }
 }

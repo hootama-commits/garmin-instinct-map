@@ -40,6 +40,10 @@ class MapView extends WatchUi.View {
         var oy = (model.cy16 >> shift) - h / 2;
         var tx1 = (ox + w - 1) / TILE;
         var ty1 = (oy + h - 1) / TILE;
+        // 움직이는 중이면 진행 방향 앞쪽 타일을 먼저 받는다(점수가 작을수록 먼저)
+        var moving = model.hasFix && model.heading != null && model.speed != null && model.speed > 1.0;
+        var hs = moving ? Math.sin(model.heading) : 0.0;
+        var hc = moving ? Math.cos(model.heading) : 0.0;
         model.tiles.beginFrame();
         for (var tx = ox / TILE; tx <= tx1; tx++) {
             for (var ty = oy / TILE; ty <= ty1; ty++) {
@@ -47,8 +51,23 @@ class MapView extends WatchUi.View {
                 var sy = ty * TILE - oy;
                 var dx = sx + TILE / 2 - w / 2;
                 var dy = sy + TILE / 2 - h / 2;
-                var bmp = model.tiles.get(z, tx, ty, dx * dx + dy * dy);
+                var score = dx * dx + dy * dy - ((dx * hs - dy * hc) * TILE).toNumber();
+                var bmp = model.tiles.get(z, tx, ty, score);
                 if (bmp != null) { dc.drawBitmap(sx, sy, bmp); }
+            }
+        }
+        // 진행 방향으로 보이는 타일 범위를 처음 벗어나는 타일 1장 미리 받기
+        // 보이는 타일이 6장 이하일 때만(캐시 10장에서 보이는 타일이 밀려나지 않게)
+        var tx0 = ox / TILE;
+        var ty0 = oy / TILE;
+        if (moving && (tx1 - tx0 + 1) * (ty1 - ty0 + 1) <= 6) {
+            for (var k = 1; k <= 24; k++) {
+                var ax = (ox + w / 2 + hs * 16 * k).toNumber() / TILE;
+                var ay = (oy + h / 2 - hc * 16 * k).toNumber() / TILE;
+                if (ax < tx0 || ax > tx1 || ay < ty0 || ay > ty1) {
+                    model.tiles.get(z, ax, ay, 1 << 20);
+                    break;
+                }
             }
         }
         model.tiles.pump();
@@ -56,9 +75,68 @@ class MapView extends WatchUi.View {
         dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_TRANSPARENT);
         dc.setPenWidth(1);
         model.trail.draw(dc, shift, ox, oy, w, h);
+        drawHome(dc, shift, w, h);
         drawMarker(dc, w / 2, h / 2);
         drawScale(dc, h, z);
         drawStatus(dc, w, h, z);
+    }
+
+    // 출발점: 화면 안이면 네모 기호, 밖이면 가장자리에 그쪽을 가리키는 삼각형 + 직선 거리
+    function drawHome(dc, shift, w, h) {
+        if (model.homeX == null) { return; }
+        var wx = model.homeX - model.cx16;
+        var wy = model.homeY - model.cy16;
+        var dx = wx / (1 << shift);
+        var dy = wy / (1 << shift);
+        var cx = w / 2;
+        var cy = h / 2;
+        if (dx * dx + dy * dy <= 72 * 72) {
+            dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
+            dc.fillRectangle(cx + dx - 6, cy + dy - 6, 13, 13);
+            dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_TRANSPARENT);
+            dc.setPenWidth(2);
+            dc.drawRectangle(cx + dx - 5, cy + dy - 5, 11, 11);
+            dc.setPenWidth(1);
+            dc.fillRectangle(cx + dx - 1, cy + dy - 1, 3, 3);
+            return;
+        }
+        var d = Math.sqrt(dx * dx + dy * dy);
+        var ux = dx / d;
+        var uy = dy / d;
+        // 가장자리 = 중심에서 가로세로 74px 사각형 · 팔각 모서리(|x|+|y| 118) 중 먼저 닿는 곳
+        var ax = ux.abs();
+        var ay = uy.abs();
+        var t = 118.0 / (ax + ay);
+        if (ax > 0.01 && 74.0 / ax < t) { t = 74.0 / ax; }
+        if (ay > 0.01 && 74.0 / ay < t) { t = 74.0 / ay; }
+        var px = cx + ux * t;
+        var py = cy + uy * t;
+        if (px > 96 && py < 80) {   // 우상단 원창 자리(렌즈 테두리가 기기 정의 62px보다 넓음)면 원창 바로 아래 오른쪽 끝
+            px = cx + 74.0;
+            py = 86.0;
+        }
+        var m = Math.sqrt(wx.toFloat() * wx + wy.toFloat() * wy) * model.metersPerPx16();
+        var label = (m < 995) ? ((((m + 5) / 10).toNumber() * 10) + "m") : ((m / 1000).format("%.1f") + "k");
+        var lx = (px - ux * 22).toNumber();
+        var ly = (py - uy * 22).toNumber();
+        var tw = dc.getTextWidthInPixels(label, Graphics.FONT_XTINY);
+        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
+        dc.fillRectangle(lx - tw / 2 - 2, ly - 8, tw + 4, 16);
+        dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(lx, ly, Graphics.FONT_XTINY, label, Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
+        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
+        dc.fillPolygon(homeArrow(px, py, ux, uy, 13, 8));
+        dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_TRANSPARENT);
+        dc.fillPolygon(homeArrow(px, py, ux, uy, 10, 5));
+    }
+
+    // 끝(px,py)이 바깥(ux,uy)을 향하는 삼각형
+    function homeArrow(px, py, ux, uy, len, half) {
+        var bx = px - ux * len;
+        var by = py - uy * len;
+        return [[px.toNumber(), py.toNumber()],
+                [(bx - uy * half).toNumber(), (by + ux * half).toNumber()],
+                [(bx + uy * half).toNumber(), (by - ux * half).toNumber()]];
     }
 
     // 현재 위치: 진행 방향 삼각형(흰 테두리) · 방향 없으면 원

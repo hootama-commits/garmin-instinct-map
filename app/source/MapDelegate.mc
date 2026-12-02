@@ -35,6 +35,7 @@ class MapDelegate extends WatchUi.BehaviorDelegate {
     function onSelect() {
         var r = model.recorder;
         if (r.session == null) {
+            model.setHome();
             r.begin();
         } else {
             r.pause();
