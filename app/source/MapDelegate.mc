@@ -1,5 +1,5 @@
 // 버튼(가민 운동앱 방식): START/STOP=시작 · 기록 중 누르면 일시정지+메뉴(계속·저장·폐기)
-// BACK(LAP)=기록 중 랩, 기록 전 종료 · UP/DOWN=화면 넘기기(지도 확대 단계 → 데이터) · MENU(UP 길게)=종목·종료
+// BACK(LAP)=기록 중 랩, 기록 전 종료 · UP/DOWN=화면 넘기기(지도 확대 단계 → 데이터 → 진단) · MENU(UP 길게)=종목·종료·지도 출처
 import Toybox.Lang;
 import Toybox.System;
 import Toybox.WatchUi;
@@ -14,17 +14,19 @@ class MapDelegate extends WatchUi.BehaviorDelegate {
         view = v;
     }
 
-    // UP: 데이터 → 지도(가장 넓은 축척) → 확대
+    // UP: 진단 → 데이터 → 지도(가장 넓은 축척) → 확대
     function onPreviousPage() {
-        if (view.page == 1) { view.page = 0; } else { model.zoomIn(); }
+        if (view.page > 0) { view.page--; } else { model.zoomIn(); }
         WatchUi.requestUpdate();
         return true;
     }
 
-    // DOWN: 축소 → 가장 넓은 축척에서 한 번 더 누르면 데이터
+    // DOWN: 축소 → 가장 넓은 축척에서 한 번 더 누르면 데이터 → 진단
     function onNextPage() {
         if (view.page == 0) {
             if (model.zi > 0) { model.zoomOut(); } else { view.page = 1; }
+        } else if (view.page == 1) {
+            view.page = 2;
         }
         WatchUi.requestUpdate();
         return true;
@@ -64,6 +66,7 @@ class MapDelegate extends WatchUi.BehaviorDelegate {
         var menu = new WatchUi.Menu2({:title => "Mono Map"});
         menu.addItem(new WatchUi.MenuItem("Sport", model.recorder.sportName(), :sport, null));
         menu.addItem(new WatchUi.MenuItem("Exit", null, :exit, null));
+        menu.addItem(new WatchUi.MenuItem("Map data", "(c) OpenStreetMap ODbL", :about, null));
         WatchUi.pushView(menu, new MapMenuDelegate(model), WatchUi.SLIDE_UP);
         return true;
     }

@@ -2,6 +2,7 @@
 import Toybox.Lang;
 import Toybox.Math;
 import Toybox.Position;
+import Toybox.System;
 import Toybox.Timer;
 import Toybox.WatchUi;
 
@@ -17,10 +18,19 @@ class MapModel {
     var trail = new Trail();
     var recorder = new Recorder();
     var timer = new Timer.Timer();
+    var t0 = 0;                 // 앱 시작 System.getTimer() ms
+    var bat0 = null;            // 앱 시작 배터리 %
+    var memPeak = 0;            // 2초마다 본 usedMemory 최대(B) · instinct2엔 peakMemory 없음
 
     function start() {
+        t0 = System.getTimer();
+        bat0 = System.getSystemStats().battery;
         Position.enableLocationEvents(Position.LOCATION_CONTINUOUS, method(:onPosition));
         timer.start(method(:onTick), 2000, true);
+    }
+
+    function upMs() {
+        return System.getTimer() - t0;
     }
 
     function stop() {
@@ -29,6 +39,8 @@ class MapModel {
     }
 
     function onTick() as Void {
+        var used = System.getSystemStats().usedMemory;
+        if (used > memPeak) { memPeak = used; }
         tiles.pump();
         WatchUi.requestUpdate();
     }

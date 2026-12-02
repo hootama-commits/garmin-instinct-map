@@ -1,4 +1,4 @@
-// 화면: 0=지도(북쪽 고정, 중앙=현재 위치) · 1=데이터(시간·거리·페이스·심박)
+// 화면: 0=지도(북쪽 고정, 중앙=현재 위치) · 1=데이터(시간·거리·페이스·심박) · 2=진단(실기 계측)
 import Toybox.Activity;
 import Toybox.Graphics;
 import Toybox.Lang;
@@ -24,8 +24,10 @@ class MapView extends WatchUi.View {
         dc.clear();
         if (page == 0) {
             drawMap(dc);
-        } else {
+        } else if (page == 1) {
             drawData(dc);
+        } else {
+            drawDiag(dc);
         }
     }
 
@@ -219,7 +221,9 @@ class MapView extends WatchUi.View {
         drawCircle(dc, info);
         drawClock(dc, 98, 10, Graphics.FONT_XTINY);   // 원창 렌즈 테두리가 그림보다 넓어 x 98까지만
         var msg = null;
-        if (!System.getDeviceSettings().phoneConnected) {
+        if (model.upMs() < 5000) {
+            msg = "(c) OpenStreetMap";   // ODbL 저작자 표시: 시작 화면 5초 + MENU 「Map data」
+        } else if (!System.getDeviceSettings().phoneConnected) {
             msg = "NO PHONE";
         } else if (!model.hasFix) {
             msg = "GPS...";
@@ -229,8 +233,10 @@ class MapView extends WatchUi.View {
             msg = (t / 3600).format("%d") + ":" + ((t % 3600) / 60).format("%02d") + ":" + (t % 60).format("%02d");
         }
         if (msg != null) {
+            var bw = dc.getTextWidthInPixels(msg, Graphics.FONT_XTINY) + 10;
+            if (bw < 68) { bw = 68; }
             dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-            dc.fillRectangle(w / 2 - 34, 128, 68, 16);
+            dc.fillRectangle(w / 2 - bw / 2, 128, bw, 16);
             dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_TRANSPARENT);
             dc.drawText(w / 2, 136, Graphics.FONT_XTINY, msg, Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
         }
@@ -262,5 +268,36 @@ class MapView extends WatchUi.View {
         drawCircle(dc, info);
         drawClock(dc, 146, 118, Graphics.FONT_SMALL);   // HR 줄 오른쪽 빈자리
         drawState(dc, dc.getWidth() / 2, 148);
+    }
+
+    // 진단(라이딩 뒤 사진으로 남길 값): 경과 · 메모리 현재/최대 · 타일 받음/요청·마지막 코드
+    // · 수신·그리기 평균/최대 ms · 배터리 %·시간당 감소(10분 지나야 표시)
+    // 위 3줄은 원창 왼쪽이라 짧게 두고, 8줄이 들어가도록 상태 표시는 뺀다.
+    function drawDiag(dc) {
+        var st = System.getSystemStats();
+        var tc = model.tiles;
+        var up = model.upMs() / 1000;
+        var rate = "--";
+        if (model.bat0 != null && up >= 600) {
+            rate = "-" + ((model.bat0 - st.battery) * 3600.0 / up).format("%.1f") + "%/h";
+        }
+        var rows = [
+            "UP " + (up / 3600).format("%d") + ":" + ((up % 3600) / 60).format("%02d"),
+            "PK " + (model.memPeak / 1024) + "k",
+            "BAT " + st.battery.format("%.0f") + "%",
+            "RATE " + rate,
+            "MEM " + (st.usedMemory / 1024) + "/" + (st.totalMemory / 1024) + "k",
+            "TILE " + tc.fetched + "/" + tc.tries + " c" + tc.lastCode,
+            "NET " + avgMs(tc.netSum, tc.netN) + " mx" + tc.netMax,
+            "DRAW " + avgMs(tc.rastSum, tc.rastN) + " mx" + tc.rastMax];
+        dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_TRANSPARENT);
+        for (var i = 0; i < rows.size(); i++) {
+            dc.drawText(34, 6 + i * 17, Graphics.FONT_XTINY, rows[i], Graphics.TEXT_JUSTIFY_LEFT);
+        }
+        drawCircle(dc, Activity.getActivityInfo());
+    }
+
+    function avgMs(sum, n) {
+        return (n == 0) ? "--" : "" + (sum / n);
     }
 }

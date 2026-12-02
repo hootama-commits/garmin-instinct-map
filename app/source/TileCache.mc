@@ -33,6 +33,15 @@ class TileCache {
     var lastCode = 0;
     var fetched = 0;
     var tries = 0;
+    // 진단 화면용 계측(ms): 요청→응답 · 받은 뒤→그림 완성
+    var reqAt = 0;
+    var netSum = 0;
+    var netN = 0;
+    var netMax = 0;
+    var rastAt = 0;
+    var rastSum = 0;
+    var rastN = 0;
+    var rastMax = 0;
 
     function beginFrame() {
         wanted = [];
@@ -81,6 +90,7 @@ class TileCache {
         wanted = [];
         pending = w[3];
         tries++;
+        reqAt = System.getTimer();
         var base = inCapital(w[0], w[1], w[2]) ? PAGES : R2;
         var url = base + w[0] + "/" + w[1] + "/" + w[2] + ".json";
         Communications.makeWebRequest(url, null,
@@ -94,6 +104,10 @@ class TileCache {
         pending = null;
         lastCode = code;
         if (key == null) { return; }
+        var dt = System.getTimer() - reqAt;
+        netSum += dt;
+        netN++;
+        if (dt > netMax) { netMax = dt; }
         if (code == 200 && data instanceof Dictionary && data.get("a") != null) {
             startRaster(key, data.get("a"));
             fetched++;
@@ -113,6 +127,7 @@ class TileCache {
         dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_WHITE);
         dc.clear();
         job = [key, ops, bmp, 0];
+        rastAt = System.getTimer();
         stepTimer.start(method(:step), STEP_MS, true);
     }
 
@@ -131,6 +146,10 @@ class TileCache {
             stepTimer.stop();
             put(job[0], job[2]);
             job = null;
+            var dt = System.getTimer() - rastAt;
+            rastSum += dt;
+            rastN++;
+            if (dt > rastMax) { rastMax = dt; }
             WatchUi.requestUpdate();
         }
     }
