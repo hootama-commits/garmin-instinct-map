@@ -84,8 +84,8 @@ def tile_ops(items, z, tx, ty, kept):
             elif pattern == "dash":
                 for piece in _dash_pieces(xy):
                     line_op(width, piece)
-            else:  # dot
-                _, rp = resample(xy, 3.0)
+            else:  # dot · dot2(촘촘한 점선)
+                _, rp = resample(xy, 2.0 if pattern == "dot2" else 3.0)
                 if rp is None:
                     continue
                 pts = [

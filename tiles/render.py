@@ -24,6 +24,11 @@ MARGIN = 6  # 선 두께가 타일 경계에서 잘리지 않도록 그릴 때 �
 INK_MAX = 0.35  # 밀도 가드: 타일 잉크 비율 상한
 MIN_PX = 3.0  # 화면에서 이보다 작은 선·면은 생략
 SIMPLIFY_PX = 0.7  # 선 단순화 허용 오차(px)
+# 도로 옆 자전거도로: 도로 중심선 SIDEPATH_M 안에 SIDEPATH_SHARE 이상 놓인 자전거길은 뺀다.
+# 신도시는 차도 양옆 자전거도로가 따로 그려져 있어 도로마다 점선이 두 줄로 붙고 타일이 3배로 커진다.
+SIDEPATH_M = 20.0
+SIDEPATH_SHARE = 0.7
+ROAD_CLASSES = ("major", "arterial", "collector", "local")
 
 # 등급 → {축척: (선 두께, 무늬)}. 표에 없는 축척에서는 그리지 않음
 STYLE = {
@@ -37,6 +42,8 @@ STYLE = {
     "collector": {14: (1, "solid"), 15: (1, "solid"), 16: (2, "solid")},
     "local": {15: (1, "solid"), 16: (1, "solid")},
     "path": {16: (1, "dot")},
+    # 자전거길: 낮은 축척부터 보이게(CyclOSM 원칙) · 2px 간격 촘촘한 점선 = 도로 실선·철도 파선과 구분
+    "cycle": {13: (1, "dot2"), 14: (1, "dot2"), 15: (1, "dot2"), 16: (1, "dot2")},
     "rail": {13: (1, "dash"), 14: (1, "dash"), 15: (1, "dash"), 16: (2, "dash")},
     "river": {13: (2, "solid"), 14: (2, "solid"), 15: (2, "solid"), 16: (3, "solid")},
     "stream": {15: (1, "solid"), 16: (1, "solid")},
@@ -59,13 +66,14 @@ PRIORITY = [
     "arterial",
     "subway_station",
     "rail_station",
+    "cycle",
     "collector",
     "stream",
     "green",
     "local",
     "path",
 ]
-DROPPABLE_FROM = PRIORITY.index("collector")
+DROPPABLE_FROM = PRIORITY.index("cycle")
 
 
 def world_px(lon, lat, z):
@@ -183,6 +191,34 @@ def bucket_features(feats, z, allowed):
     return buckets
 
 
+def drop_sidepaths(feats):
+    """feats["lines"]에서 도로 옆 자전거도로를 뺀 새 목록을 넣고, 뺀 개수를 돌려준다."""
+    from shapely import STRtree, points
+
+    kx = math.cos(math.radians(37.5)) * 111320.0  # 수도권 위도의 경도 1도 길이(m)
+    ky = 110540.0
+
+    def metric(coords):
+        a = np.asarray(coords)
+        return np.column_stack([a[:, 0] * kx, a[:, 1] * ky])
+
+    roads = [LineString(metric(c)) for cls, c in feats["lines"] if cls in ROAD_CLASSES]
+    tree = STRtree(roads)
+    out, dropped = [], 0
+    for cls, coords in feats["lines"]:
+        if cls == "cycle":
+            xy = metric(coords)
+            s, rp = resample(xy, 10.0)
+            if rp is not None:
+                _, dist = tree.query_nearest(points(rp), return_distance=True, all_matches=False)
+                if (dist <= SIDEPATH_M).mean() >= SIDEPATH_SHARE:
+                    dropped += 1
+                    continue
+        out.append((cls, coords))
+    feats["lines"] = out
+    return dropped
+
+
 def resample(xy, step):
     """폴리라인을 step 간격으로 다시 찍는다(점선·파선용). 누적 길이 s와 점 좌표를 반환."""
     seg = np.diff(xy, axis=0)
@@ -215,8 +251,8 @@ def draw_line(d, xy, width, pattern):
                 if end > start:
                     d.line([tuple(rp[start]), tuple(rp[end])], fill=255, width=width)
                 start = None
-    elif pattern == "dot":
-        s, rp = resample(xy, 3.0)
+    elif pattern in ("dot", "dot2"):
+        s, rp = resample(xy, 2.0 if pattern == "dot2" else 3.0)
         if s is None:
             return
         d.point([tuple(p) for p in rp], fill=255)
@@ -359,6 +395,8 @@ def main():
     if not a.preview_only:
         with open(a.features, "rb") as f:
             feats = pickle.load(f)
+        if any(cls == "cycle" for cls, _ in feats["lines"]):
+            print("도로 옆 자전거도로 제외", drop_sidepaths(feats), flush=True)
         emit = None
         if a.vec_dir:
             from vector import make_emitter

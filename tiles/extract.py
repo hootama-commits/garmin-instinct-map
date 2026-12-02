@@ -18,7 +18,9 @@ MAJOR = {"motorway", "trunk", "motorway_link", "trunk_link"}
 ARTERIAL = {"primary", "primary_link"}
 COLLECTOR = {"secondary", "secondary_link", "tertiary", "tertiary_link"}
 LOCAL = {"residential", "unclassified", "living_street"}
-PATH = {"footway", "path", "pedestrian", "cycleway", "steps", "track", "bridleway"}
+PATH = {"footway", "path", "pedestrian", "steps", "track", "bridleway"}
+# 차량기지·측선·분기선: 평행 선로 수십 가닥이 점선 조각으로 타일을 키우고 판독도 안 됨
+RAIL_SERVICE_SKIP = {"yard", "siding", "spur", "crossover"}
 WATER_AREA_TAGS = (
     ("natural", "water"),
     ("waterway", "riverbank"),
@@ -37,6 +39,8 @@ GREEN_TAGS = (
 
 def road_class(tags):
     h = tags.get("highway")
+    if h == "cycleway" or (h in ("path", "footway") and tags.get("bicycle") == "designated"):
+        return "cycle"
     if h in MAJOR:
         return "major"
     if h in ARTERIAL:
@@ -81,7 +85,8 @@ class Handler(osmium.SimpleHandler):
         if cls is None:
             rw = t.get("railway")
             in_tunnel = t.get("tunnel") in ("yes", "building_passage")
-            if rw in ("rail", "light_rail", "narrow_gauge", "subway") and not in_tunnel:
+            yard = t.get("service") in RAIL_SERVICE_SKIP
+            if rw in ("rail", "light_rail", "narrow_gauge", "subway") and not in_tunnel and not yard:
                 cls = "rail"
             elif t.get("waterway") in ("river", "canal"):
                 cls = "river"
