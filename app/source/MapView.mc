@@ -196,9 +196,28 @@ class MapView extends WatchUi.View {
         }
     }
 
+    // 현재 시각(시계의 12/24시간 설정을 따름) — 오른쪽 끝을 x에 맞춤
+    function drawClock(dc, x, y, font) {
+        var ct = System.getClockTime();
+        var hr = ct.hour;
+        if (!System.getDeviceSettings().is24Hour) {
+            hr = hr % 12;
+            if (hr == 0) { hr = 12; }
+        }
+        var s = hr.format("%d") + ":" + ct.min.format("%02d");
+        var tw = dc.getTextWidthInPixels(s, font);
+        var th = dc.getFontHeight(font);
+        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
+        dc.fillRectangle(x - tw - 3, y - th / 2, tw + 3, th);
+        dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(x, y, font, s, Graphics.TEXT_JUSTIFY_RIGHT | Graphics.TEXT_JUSTIFY_VCENTER);
+    }
+
+    // 위쪽(원창 왼쪽)=현재 시각 · 상태 표시 바로 위=알림(NO PHONE·GPS) 또는 기록 경과 시간
     function drawStatus(dc, w, h, z) {
         var info = Activity.getActivityInfo();
         drawCircle(dc, info);
+        drawClock(dc, 98, 10, Graphics.FONT_XTINY);   // 원창 렌즈 테두리가 그림보다 넓어 x 98까지만
         var msg = null;
         if (!System.getDeviceSettings().phoneConnected) {
             msg = "NO PHONE";
@@ -211,9 +230,9 @@ class MapView extends WatchUi.View {
         }
         if (msg != null) {
             dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-            dc.fillRectangle(w / 2 - 34, 2, 68, 16);
+            dc.fillRectangle(w / 2 - 34, 128, 68, 16);
             dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_TRANSPARENT);
-            dc.drawText(w / 2, 10, Graphics.FONT_XTINY, msg, Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
+            dc.drawText(w / 2, 136, Graphics.FONT_XTINY, msg, Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
         }
         drawState(dc, w / 2, 148);
     }
@@ -241,6 +260,7 @@ class MapView extends WatchUi.View {
             }
         }
         drawCircle(dc, info);
+        drawClock(dc, 146, 118, Graphics.FONT_SMALL);   // HR 줄 오른쪽 빈자리
         drawState(dc, dc.getWidth() / 2, 148);
     }
 }
