@@ -2,7 +2,9 @@
 // 이 폰·시계 조합은 이미지 요청이 -300으로 막혀 있어 JSON 방식을 쓴다.
 // 동시 요청 1건 · 화면 중심에서 가까운 타일 먼저 · 404(빈 땅)는 15분간 재요청 안 함
 // 받은 선 좌표는 128px 흑백 그림으로 여러 틱에 나눠 한 번만 그리고 버린다.
+// 받은 선 좌표는 시계 저장소(Storage)에도 DISK_CAP장까지 남겨, 앱을 다시 켜거나 폰이 끊겨도 폰 없이 다시 그린다.
 // 도심 타일은 점 1,500개·풀면 약 26KB라, 매 화면 다시 그리면 워치독(실행 시간 초과)·메모리 초과로 앱이 죽는다.
+import Toybox.Application;
 import Toybox.Communications;
 import Toybox.Graphics;
 import Toybox.Lang;
@@ -22,6 +24,8 @@ class TileCache {
     const TILE = 128;
     const STEP_PTS = 250;    // 한 틱에 그릴 점 수 — 워치독에 걸리지 않을 만큼
     const STEP_MS = 50;
+    const DISK_CAP = 40;     // 저장소에 남길 타일 수(값 1개 32KB·전체 한도는 기기별 미공개 → 가득 차면 오래된 것부터 지움)
+    const TILE_VER = "t2";   // 서버 타일을 다시 만들면 올린다 → 저장해 둔 옛 타일을 전부 지움
     var tiles = {};          // key -> 128px 흑백 그림(BufferedBitmap)
     var job = null;          // 그리는 중인 타일 [key, 그리기 목록, 그림, 다음 순번]
     var stepTimer = new Timer.Timer();
@@ -33,6 +37,8 @@ class TileCache {
     var lastCode = 0;
     var fetched = 0;
     var tries = 0;
+    var disk = [];           // 저장소에 있는 key, 오래된 것이 앞
+    var diskHits = 0;
     // 진단 화면용 계측(ms): 요청→응답 · 받은 뒤→그림 완성
     var reqAt = 0;
     var netSum = 0;
@@ -42,6 +48,15 @@ class TileCache {
     var rastSum = 0;
     var rastN = 0;
     var rastMax = 0;
+
+    function initialize() {
+        if (!TILE_VER.equals(Application.Storage.getValue("tv"))) {
+            Application.Storage.clearValues();
+            Application.Storage.setValue("tv", TILE_VER);
+        }
+        var d = Application.Storage.getValue("idx");
+        if (d instanceof Array) { disk = d; }
+    }
 
     function beginFrame() {
         wanted = [];
@@ -76,17 +91,28 @@ class TileCache {
 
     function pump() {
         if (pending != null || job != null || wanted.size() == 0) { return; }
+        var best = 0;
+        for (var i = 1; i < wanted.size(); i++) {
+            if (wanted[i][4] < wanted[best][4]) { best = i; }
+        }
+        var w = wanted[best];
+        if (diskIndex(w[3]) >= 0) {   // 저장소에 있으면 폰 없이 바로 그림
+            var ops = Application.Storage.getValue("k" + w[3]);
+            if (ops instanceof Array) {
+                wanted = [];
+                diskTouch(w[3]);
+                diskHits++;
+                startRaster(w[3], ops);
+                return;
+            }
+            diskRemove(w[3]);
+        }
         var now = Time.now().value();
         if (now < backoffUntil) { return; }
         if (!System.getDeviceSettings().phoneConnected) {
             backoffUntil = now + 10;
             return;
         }
-        var best = 0;
-        for (var i = 1; i < wanted.size(); i++) {
-            if (wanted[i][4] < wanted[best][4]) { best = i; }
-        }
-        var w = wanted[best];
         wanted = [];
         pending = w[3];
         tries++;
@@ -109,6 +135,7 @@ class TileCache {
         netN++;
         if (dt > netMax) { netMax = dt; }
         if (code == 200 && data instanceof Dictionary && data.get("a") != null) {
+            diskPut(key, data.get("a"));
             startRaster(key, data.get("a"));
             fetched++;
         } else {
@@ -189,6 +216,52 @@ class TileCache {
             }
         }
         return n;
+    }
+
+    function diskIndex(key) {
+        for (var i = 0; i < disk.size(); i++) {
+            if (disk[i].equals(key)) { return i; }
+        }
+        return -1;
+    }
+
+    function diskTouch(key) {
+        var i = diskIndex(key);
+        if (i >= 0) {
+            disk = disk.slice(0, i).addAll(disk.slice(i + 1, null));
+            disk.add(key);
+            Application.Storage.setValue("idx", disk);
+        }
+    }
+
+    function diskRemove(key) {
+        var i = diskIndex(key);
+        if (i >= 0) { disk = disk.slice(0, i).addAll(disk.slice(i + 1, null)); }
+        Application.Storage.deleteValue("k" + key);
+        Application.Storage.setValue("idx", disk);
+    }
+
+    function diskDropOldest() {
+        var old = disk[0];
+        disk = disk.slice(1, null);
+        Application.Storage.deleteValue("k" + old);
+    }
+
+    // 가득 차면 오래된 것을 지우고 한 번 더 · 그래도 실패하면 저장하지 않고 넘어감(지도 표시는 계속)
+    function diskPut(key, ops) {
+        if (diskIndex(key) >= 0) { return; }
+        while (disk.size() >= DISK_CAP) { diskDropOldest(); }
+        for (var attempt = 0; attempt < 2; attempt++) {
+            try {
+                Application.Storage.setValue("k" + key, ops);
+                disk.add(key);
+                Application.Storage.setValue("idx", disk);
+                return;
+            } catch (e instanceof Lang.StorageFullException) {
+                for (var j = 0; j < 5 && disk.size() > 0; j++) { diskDropOldest(); }
+            }
+        }
+        Application.Storage.setValue("idx", disk);
     }
 
     function put(key, bmp) {

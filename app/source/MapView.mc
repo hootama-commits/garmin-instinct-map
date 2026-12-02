@@ -366,11 +366,12 @@ class MapView extends WatchUi.View {
             "RATE " + rate,
             "MEM " + (st.usedMemory / 1024) + "/" + (st.totalMemory / 1024) + "k",
             "TILE " + tc.fetched + "/" + tc.tries + " c" + tc.lastCode,
+            "DISK " + tc.disk.size() + " hit" + tc.diskHits,
             "NET " + avgMs(tc.netSum, tc.netN) + " mx" + tc.netMax,
             "DRAW " + avgMs(tc.rastSum, tc.rastN) + " mx" + tc.rastMax];
         dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_TRANSPARENT);
         for (var i = 0; i < rows.size(); i++) {
-            dc.drawText(34, 6 + i * 17, Graphics.FONT_XTINY, rows[i], Graphics.TEXT_JUSTIFY_LEFT);
+            dc.drawText(34, 4 + i * 16, Graphics.FONT_XTINY, rows[i], Graphics.TEXT_JUSTIFY_LEFT);
         }
         drawCircle(dc, Activity.getActivityInfo());
     }
